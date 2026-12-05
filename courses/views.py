@@ -430,7 +430,10 @@ class LessonVideoView(View):
         if status == 206:
             response['Content-Range'] = f'bytes {start}-{end}/{size}'
         response['Content-Disposition'] = 'inline'
-        response['Cache-Control'] = 'private, no-store, max-age=0'
+        # کش مرورگر: کاربر مجاز یک بار ویدیو را می‌گیرد و در بازدید دوباره
+        # یا جابه‌جایی در تایم‌لاین، فایل از کش محلی خوانده می‌شود. private است
+        # تا کش‌های مشترک نسخه‌ی محافظت‌شده را ذخیره نکنند.
+        response['Cache-Control'] = 'private, max-age=86400'
         response['X-Content-Type-Options'] = 'nosniff'
         return response
 

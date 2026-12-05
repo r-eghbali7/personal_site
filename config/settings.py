@@ -231,6 +231,15 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'True').lower() in ('1', 'true', 'yes')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'noreply@example.com')
+# ایمیلی که اطلاع‌رسانی رویدادها (مثل درخواست مشاوره) به آن ارسال می‌شود
+CONSULTATION_NOTIFY_EMAIL = os.environ.get('CONSULTATION_NOTIFY_EMAIL', 'harif.academy@gmail.com')
+# ایمیل مدیر برای همه اطلاع‌رسانی‌ها (مشاوره، نظر، دیدگاه، تیکت)
+ADMIN_NOTIFY_EMAIL = os.environ.get('ADMIN_NOTIFY_EMAIL', CONSULTATION_NOTIFY_EMAIL)
+# جلوگیری از معلق ماندن درخواست کاربر وقتی سرور SMTP کند/در دسترس نیست
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', '10'))
+# ارسال ایمیل از طریق API رسند روی HTTPS (جایگزین SMTP در شبکه‌هایی که پورت ۲۵/۴۶۵/۵۸۷ بسته است)
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')
+RESEND_FROM_EMAIL = os.environ.get('RESEND_FROM_EMAIL', 'onboarding@resend.dev')
 # ──────────────────────────────────────────────────────────────
 # MESSAGES
 # ──────────────────────────────────────────────────────────────

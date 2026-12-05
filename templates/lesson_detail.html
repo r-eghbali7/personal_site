@@ -9,7 +9,33 @@
         <p><a href="{% url 'courses:detail' course.slug %}">{{ course.title }}</a></p>
         <section class="bg-card p-4 rounded-xl border border-border my-4">
           <h1 class="font-headline-lg text-headline-lg text-primary-container font-bold">{{ lesson.title }}</h1>
-          {% if lesson.video_file %}<video controls controlslist="nodownload" preload="metadata" src="{{ lesson.stream_url }}" class="w-full rounded-xl"{% if request.user.is_authenticated %} data-watermark="{{ request.user.phone_number }}"{% endif %}></video>
+          {% if lesson.video_file %}
+          <div class="lesson-video-shell relative" data-lazy-video>
+            <video
+              aria-label="پخش ویدئوی {{ lesson.title }}"
+              class="w-full rounded-xl bg-black"
+              controls
+              controlslist="nodownload"
+              playsinline
+              preload="none"
+              {% if course.thumbnail %}poster="{{ course.thumbnail.url }}"{% endif %}
+              {% if request.user.is_authenticated %}data-watermark="{{ request.user.phone_number }}"{% endif %}
+            >
+              <!-- آدرس ویدیو در data-src می‌ماند تا تا زمان کلیک کاربر هیچ درخواستی ارسال نشود -->
+              <source data-src="{{ lesson.stream_url }}" />
+              مرورگر شما از پخش ویدئو پشتیبانی نمی‌کند.
+            </video>
+            <button
+              type="button"
+              class="absolute inset-0 z-20 flex items-center justify-center rounded-xl bg-black/45 transition-colors hover:bg-black/35"
+              data-lazy-play
+              aria-label="پخش ویدئوی {{ lesson.title }}"
+            >
+              <span class="flex h-16 w-16 items-center justify-center rounded-full bg-surface-container-lowest/95 text-primary-container shadow-2xl">
+                <span class="material-symbols-outlined text-[40px] pr-1" style="font-variation-settings: &quot;FILL&quot; 1">play_arrow</span>
+              </span>
+            </button>
+          </div>
           {% elif lesson.video_url %}<p><a href="{{ lesson.video_url }}" target="_blank" rel="noopener noreferrer" class="text-primary-container hover:underline">مشاهده ویدئوی درس</a></p>
           {% else %}<p class="text-on-surface-variant">برای این درس هنوز ویدئویی بارگذاری نشده است.</p>{% endif %}
           {% if lesson.attachment %}<p><a href="{{ lesson.attachment.url }}" class="text-primary-container hover:underline">دریافت فایل پیوست</a></p>{% endif %}
@@ -17,4 +43,44 @@
       </div>
     </main>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/video-watermark.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/video-watermark.js' %}"></script>
+<script>
+  // لود تنبل ویدیو: بدون کلیک کاربر هیچ فایل ویدیویی درخواست نمی‌شود
+  (function () {
+    function bindLazyVideo(shell) {
+      var video = shell.querySelector("video");
+      var button = shell.querySelector("[data-lazy-play]");
+      var source = video ? video.querySelector("source[data-src]") : null;
+      if (!video || !source) return;
+
+      function start() {
+        if (!source.getAttribute("src")) {
+          source.setAttribute("src", source.getAttribute("data-src"));
+          video.load();
+        }
+        if (button) button.remove();
+        var attempt = video.play();
+        if (attempt && attempt.catch) attempt.catch(function () {});
+      }
+
+      if (button) {
+        button.addEventListener("click", function (event) {
+          event.preventDefault();
+          start();
+        });
+      }
+    }
+
+    function init() {
+      var shells = document.querySelectorAll("[data-lazy-video]");
+      for (var i = 0; i < shells.length; i++) bindLazyVideo(shells[i]);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init);
+    } else {
+      init();
+    }
+  })();
+</script>
+{% endblock %}

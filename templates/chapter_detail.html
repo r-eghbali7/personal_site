@@ -25,7 +25,32 @@
             <span class="text-sm text-outline">{{ lesson.duration_minutes }} دقیقه{% if lesson.is_free_preview %} · پیش‌نمایش رایگان{% endif %}</span>
           </div>
           {% if lesson.can_play and lesson.player_kind == 'video' %}
-          <video class="w-full max-h-[640px] rounded-xl bg-black" controls controlslist="nodownload" preload="metadata" src="{{ lesson.player_url }}"{% if request.user.is_authenticated %} data-watermark="{{ request.user.phone_number }}"{% endif %}>مرورگر شما از پخش ویدئو پشتیبانی نمی‌کند.</video>
+          <div class="chapter-video-shell relative" data-lazy-video>
+            <video
+              aria-label="پخش ویدئوی {{ lesson.title }}"
+              class="w-full max-h-[640px] rounded-xl bg-black"
+              controls
+              controlslist="nodownload"
+              playsinline
+              preload="none"
+              {% if course.thumbnail %}poster="{{ course.thumbnail.url }}"{% endif %}
+              {% if request.user.is_authenticated %}data-watermark="{{ request.user.phone_number }}"{% endif %}
+            >
+              <!-- آدرس ویدیو در data-src می‌ماند تا تا زمان کلیک کاربر هیچ درخواستی ارسال نشود -->
+              <source data-src="{{ lesson.player_url }}" />
+              مرورگر شما از پخش ویدئو پشتیبانی نمی‌کند.
+            </video>
+            <button
+              type="button"
+              class="absolute inset-0 z-20 flex items-center justify-center rounded-xl bg-black/45 transition-colors hover:bg-black/35"
+              data-lazy-play
+              aria-label="پخش ویدئوی {{ lesson.title }}"
+            >
+              <span class="flex h-16 w-16 items-center justify-center rounded-full bg-surface-container-lowest/95 text-primary-container shadow-2xl">
+                <span class="material-symbols-outlined text-[40px] pr-1" style="font-variation-settings: &quot;FILL&quot; 1">play_arrow</span>
+              </span>
+            </button>
+          </div>
           {% elif lesson.can_play and lesson.player_kind == 'embed' %}
           <div class="aspect-video overflow-hidden rounded-xl bg-black"><iframe class="h-full w-full" src="{{ lesson.player_url }}" title="{{ lesson.title }}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy"></iframe></div>
           {% elif lesson.can_play %}<p class="text-outline">ویدئوی این درس هنوز بارگذاری نشده است.</p>
@@ -39,4 +64,48 @@
       </nav>
     </main>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/video-watermark.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/video-watermark.js' %}"></script>
+<script>
+  // لود تنبل ویدیوهای جلسات: بدون کلیک کاربر هیچ فایل ویدیویی درخواست نمی‌شود
+  (function () {
+    function bindLazyVideo(shell) {
+      var video = shell.querySelector("video");
+      var button = shell.querySelector("[data-lazy-play]");
+      var source = video ? video.querySelector("source[data-src]") : null;
+      if (!video || !source) return;
+
+      function start() {
+        if (!source.getAttribute("src")) {
+          source.setAttribute("src", source.getAttribute("data-src"));
+          video.load();
+        }
+        // فقط یک ویدیو هم‌زمان پخش شود تا پهنای باند بین چند فایل تقسیم نشود.
+        document.querySelectorAll("[data-lazy-video] video").forEach(function (other) {
+          if (other !== video && !other.paused) other.pause();
+        });
+        if (button) button.remove();
+        var attempt = video.play();
+        if (attempt && attempt.catch) attempt.catch(function () {});
+      }
+
+      if (button) {
+        button.addEventListener("click", function (event) {
+          event.preventDefault();
+          start();
+        });
+      }
+    }
+
+    function init() {
+      var shells = document.querySelectorAll("[data-lazy-video]");
+      for (var i = 0; i < shells.length; i++) bindLazyVideo(shells[i]);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init);
+    } else {
+      init();
+    }
+  })();
+</script>
+{% endblock %}

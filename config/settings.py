@@ -210,10 +210,48 @@ KAVENEGAR_API_KEY = os.environ.get('KAVENEGAR_API_KEY', '')
 OTP_EXPIRY_MINUTES = 5
 
 # ──────────────────────────────────────────────────────────────
-# ZARINPAL — درگاه پرداخت
+# PAYPING — درگاه پرداخت
 # ──────────────────────────────────────────────────────────────
-ZARINPAL_MERCHANT_ID = os.environ.get('ZARINPAL_MERCHANT_ID', '')
-ZARINPAL_SANDBOX = os.environ.get('ZARINPAL_SANDBOX', 'False').lower() in ('1', 'true', 'yes')
+PAYPING_API_TOKEN = os.environ.get('PAYPING_API_TOKEN', '')
+PAYPING_API_BASE = os.environ.get('PAYPING_API_BASE', 'https://api.payping.ir')
+
+# ──────────────────────────────────────────────────────────────
+# LOGGING — لاگ درگاه پرداخت
+# ──────────────────────────────────────────────────────────────
+LOG_DIR = BASE_DIR / 'logs'
+LOG_DIR.mkdir(exist_ok=True)
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '[{asctime}] {levelname} {name}: {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'verbose',
+        },
+        'payment_file': {
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': str(LOG_DIR / 'payment.log'),
+            'maxBytes': 5 * 1024 * 1024,
+            'backupCount': 5,
+            'encoding': 'utf-8',
+            'formatter': 'verbose',
+        },
+    },
+    'loggers': {
+        'orders.payment': {
+            'handlers': ['console', 'payment_file'],
+            'level': os.environ.get('PAYPING_LOG_LEVEL', 'INFO').upper(),
+            'propagate': False,
+        },
+    },
+}
 
 # ──────────────────────────────────────────────────────────────
 # EMAIL — خبرنامه و کد تخفیف

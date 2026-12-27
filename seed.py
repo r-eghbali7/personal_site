@@ -439,7 +439,9 @@ def main():
         defaults={
             'order': order,
             'status': 'success',
-            'amount': int(main_course.price) * 10,
+            'payment_code': 'SEED-PAY-CODE-001',
+            'payment_ref_id': 'SEED-PAY-REF-001',
+            'amount': int(main_course.price),
             'ref_id': 'SEED-REF-001',
         },
     )

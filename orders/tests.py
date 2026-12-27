@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
@@ -73,7 +74,7 @@ class CartFlowTests(TestCase):
 		self.assertRedirects(response, reverse('courses:detail', kwargs={'slug': free_course.slug}))
 		self.assertTrue(free_course.is_enrolled(self.user))
 
-	@override_settings(ZARINPAL_MERCHANT_ID='YOUR_ZARINPAL_MERCHANT_ID_HERE')
+	@override_settings(PAYPING_API_TOKEN='YOUR_PAYPING_API_TOKEN_HERE')
 	def test_payment_requires_login_and_missing_gateway_configuration(self):
 		cart = Cart.objects.create(user=self.user)
 		CartItem.objects.create(cart=cart, course=self.course, price_snapshot=self.course.price)
@@ -334,7 +335,7 @@ class CouponTests(TestCase):
         self.cart.refresh_from_db()
         self.assertIsNone(self.cart.coupon)
 
-    @override_settings(ZARINPAL_MERCHANT_ID='YOUR_ZARINPAL_MERCHANT_ID_HERE')
+    @override_settings(PAYPING_API_TOKEN='YOUR_PAYPING_API_TOKEN_HERE')
     def test_coupon_order_still_requires_gateway_configuration(self):
         coupon = self.make_coupon(code='PAY10')
         self.cart.coupon = coupon
@@ -364,6 +365,7 @@ class CouponTests(TestCase):
         self.assertEqual(coupon.used_count, 1)
         self.assertFalse(CartItem.objects.filter(cart=self.cart).exists())
 
+    @override_settings(PAYPING_API_TOKEN='test-token')
     def test_successful_payment_redeems_coupon_only_once(self):
         coupon = self.make_coupon(code='PAY10')
         order = Order.objects.create(
@@ -374,14 +376,32 @@ class CouponTests(TestCase):
             total_amount=Decimal('90000'),
         )
         OrderItem.objects.create(order=order, course=self.course, price=Decimal('100000'))
-        Transaction.objects.create(order=order, authority='AUTH-COUPON-1', amount=900000)
+        Transaction.objects.create(
+            order=order,
+            authority='AUTH-COUPON-1',
+            payment_code='PAY-CODE-1',
+            payment_ref_id='111',
+            amount=90000,
+        )
+        callback_data = json.dumps({
+            'clientRefId': 'AUTH-COUPON-1',
+            'paymentCode': 'PAY-CODE-1',
+            'paymentRefId': 111,
+            'amount': 90000,
+        })
 
         with mock.patch('orders.views.requests.post') as post:
             post.return_value.ok = True
-            post.return_value.json.return_value = {'data': {'code': 100, 'ref_id': 'REF-1'}}
-            response = self.client.get(
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {
+                'amount': 90000,
+                'clientRefId': 'AUTH-COUPON-1',
+                'paymentRefId': 111,
+                'code': 'PAY-CODE-1',
+            }
+            response = self.client.post(
                 reverse('orders:payment_verify'),
-                {'Authority': 'AUTH-COUPON-1', 'Status': 'OK'},
+                {'status': '1', 'data': callback_data},
             )
 
         self.assertRedirects(response, reverse('orders:payment_success'))
@@ -393,9 +413,9 @@ class CouponTests(TestCase):
         self.assertTrue(self.course.is_enrolled(self.user))
 
         with mock.patch('orders.views.requests.post') as second_post:
-            self.client.get(
+            self.client.post(
                 reverse('orders:payment_verify'),
-                {'Authority': 'AUTH-COUPON-1', 'Status': 'OK'},
+                {'status': '1', 'data': callback_data},
             )
             second_post.assert_not_called()
         coupon.refresh_from_db()

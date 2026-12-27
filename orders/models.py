@@ -1,5 +1,5 @@
 """
-App: orders — مدل‌های سبد خرید، سفارش و تراکنش زرین‌پال
+App: orders — مدل‌های سبد خرید، سفارش و تراکنش پی‌پینگ
 """
 
 from decimal import Decimal, ROUND_HALF_UP
@@ -440,7 +440,7 @@ class CouponRedemption(models.Model):
 
 
 class Transaction(models.Model):
-    """لاگ تراکنش‌های زرین‌پال."""
+    """لاگ تراکنش‌های درگاه پی‌پینگ."""
 
     STATUS_CHOICES = [
         ('initiated', 'شروع شده'),
@@ -457,7 +457,18 @@ class Transaction(models.Model):
     authority = models.CharField(
         max_length=100,
         unique=True,
-        verbose_name='کد authority زرین‌پال',
+        verbose_name='شناسه ارجاع پذیرنده (clientRefId)',
+    )
+    payment_code = models.CharField(
+        max_length=100,
+        blank=True,
+        db_index=True,
+        verbose_name='کد پرداخت پی‌پینگ',
+    )
+    payment_ref_id = models.CharField(
+        max_length=100,
+        blank=True,
+        verbose_name='paymentRefId پی‌پینگ',
     )
     ref_id = models.CharField(
         max_length=50,
@@ -473,8 +484,8 @@ class Transaction(models.Model):
     amount = models.DecimalField(
         max_digits=12,
         decimal_places=0,
-        verbose_name='مبلغ (ریال)',
-        help_text='زرین‌پال با ریال کار می‌کند.',
+        verbose_name='مبلغ (تومان)',
+        help_text='درگاه پی‌پینگ مبلغ را به تومان می‌گیرد.',
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاریخ ایجاد')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='آخرین بروزرسانی')

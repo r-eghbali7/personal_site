@@ -117,7 +117,7 @@ class OrderItemInline(admin.TabularInline):
 class TransactionInline(admin.TabularInline):
     model = Transaction
     extra = 0
-    readonly_fields = ('authority', 'ref_id', 'status', 'amount', 'created_at')
+    readonly_fields = ('authority', 'payment_code', 'payment_ref_id', 'ref_id', 'status', 'amount', 'created_at')
 
 
 @admin.register(Order)
@@ -147,7 +147,7 @@ class OrderAdmin(admin.ModelAdmin):
 
 @admin.register(Transaction)
 class TransactionAdmin(admin.ModelAdmin):
-    list_display = ('pk', 'order', 'authority', 'ref_id', 'status', 'amount', 'created_at')
+    list_display = ('pk', 'order', 'authority', 'payment_code', 'ref_id', 'status', 'amount', 'created_at')
     list_filter = ('status',)
-    search_fields = ('authority', 'ref_id')
+    search_fields = ('authority', 'payment_code', 'payment_ref_id', 'ref_id')
     readonly_fields = ('created_at', 'updated_at')

@@ -43,44 +43,4 @@
       </div>
     </main>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/video-watermark.js' %}"></script>
-<script>
-  // لود تنبل ویدیو: بدون کلیک کاربر هیچ فایل ویدیویی درخواست نمی‌شود
-  (function () {
-    function bindLazyVideo(shell) {
-      var video = shell.querySelector("video");
-      var button = shell.querySelector("[data-lazy-play]");
-      var source = video ? video.querySelector("source[data-src]") : null;
-      if (!video || !source) return;
-
-      function start() {
-        if (!source.getAttribute("src")) {
-          source.setAttribute("src", source.getAttribute("data-src"));
-          video.load();
-        }
-        if (button) button.remove();
-        var attempt = video.play();
-        if (attempt && attempt.catch) attempt.catch(function () {});
-      }
-
-      if (button) {
-        button.addEventListener("click", function (event) {
-          event.preventDefault();
-          start();
-        });
-      }
-    }
-
-    function init() {
-      var shells = document.querySelectorAll("[data-lazy-video]");
-      for (var i = 0; i < shells.length; i++) bindLazyVideo(shells[i]);
-    }
-
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", init);
-    } else {
-      init();
-    }
-  })();
-</script>
-{% endblock %}
+{% block scripts %}<script src="{% static 'js/video-watermark.js' %}"></script><script src="{% static 'js/lazy-video.js' %}"></script>{% endblock %}

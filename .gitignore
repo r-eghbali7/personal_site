@@ -11,6 +11,7 @@ env/
 # Django
 staticfiles/
 media/
+logs/
 
 # Environment variables and secrets
 .env

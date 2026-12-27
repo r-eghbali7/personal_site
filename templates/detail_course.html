@@ -348,65 +348,22 @@
                 <div
                   class="relative w-full rounded-[28px] overflow-hidden bg-primary-container text-on-primary shadow-xl"
                 >
-                  <div
-                    class="relative w-full aspect-video bg-cover bg-center flex items-center justify-center group cursor-pointer"
-                    data-alt="Modern dark tech workspace with floating React 19 and Nextjs code holograms, high resolution 4K monitors displaying software architectures, glowing navy and cyan ambient backlighting, cinematic tech studio lighting"
-                    style="
-                      background-image: url(&quot;https://lh3.googleusercontent.com/aida-public/AB6AXuBGLl4iW-P8h8fQdBP_9wu5vqoa5EI0VOMV9oz-4lWFjKQupl0190xypZsXCfm5u05VQDB5N9vZ-dy2hwJ5DFqK_r0DYR9JaB-Ecpy-2ZYml10IjXlYdTv5NLHkKvV8S2TMQ_ilqC1Irum02Ze_RmyNS5Cy4sOQ4Kjla9rK_MxiGlk8Q5OsjNI-rZ66mVn0VEW5CX6FbLkPcn80LgdddAvdxZ6P8BtTwGsqYFymmLMy5-v08wMHHcDPfQ&quot;);
-                    "
-                  >
-                    <!-- Video Overlay Scrim -->
-                    <div
-                      class="absolute inset-0 bg-gradient-to-t from-primary/95 via-primary-container/60 to-primary/30 group-hover:via-primary-container/50 transition-all duration-300"
-                    ></div>
-                    <!-- Play Button Core -->
-                    <button
-                      aria-label="پخش پیش‌نمایش دوره"
-                      class="relative z-10 w-20 h-20 rounded-full bg-surface-container-lowest/90 text-primary-container flex items-center justify-center shadow-2xl group-hover:scale-110 group-hover:bg-surface-container-lowest transition-all duration-300"
-                    >
-                      <span
-                        class="material-symbols-outlined text-[44px] pr-1"
-                        style="font-variation-settings: &quot;FILL&quot; 1"
-                        >play_arrow</span
-                      >
-                    </button>
-                    <!-- Top Left Tag: Video Resolution & Free Badge -->
-                    <div
-                      class="absolute top-4 left-4 z-10 flex items-center gap-2"
-                    >
-                      <span
-                        class="px-3 py-1 rounded-full bg-primary-container/80 backdrop-blur-md text-on-primary font-code-sm text-code-sm font-bold shadow-sm"
-                      >
-                        4K UHD 60FPS
-                      </span>
-                      <span
-                        class="px-3 py-1 rounded-full bg-accent-alt text-on-primary font-label-badge text-label-badge font-bold shadow-sm"
-                      >
-                        پیش‌نمایش رایگان ۱۰ دقیقه‌ای
-                      </span>
+                  <div class="relative w-full aspect-video bg-surface-container-high">
+                    {% if course.thumbnail %}
+                    <img
+                      src="{{ course.thumbnail.url }}"
+                      alt="{{ course.title }}"
+                      class="w-full h-full object-cover"
+                    />
+                    {% else %}
+                    <div class="w-full h-full flex items-center justify-center bg-primary-container/90">
+                      <span class="material-symbols-outlined text-[72px] text-on-primary/40">school</span>
                     </div>
-                    <!-- Bottom Info Bar -->
-                    <div
-                      class="absolute bottom-4 right-4 left-4 z-10 flex items-center justify-between text-on-primary font-body-sm text-body-sm flex-wrap gap-2"
-                    >
-                      <div class="flex items-center gap-2">
-                        <span class="material-symbols-outlined text-[18px]"
-                          >slideshow</span
-                        >
-                        <span class="font-medium"
-                          >معرفی سرفصل‌ها، متدولوژی معماری نرم‌افزار و دمو نهایی
-                          پروژه‌ها</span
-                        >
-                      </div>
-                      <div
-                        class="flex items-center gap-1 font-code-sm text-code-sm bg-primary/70 backdrop-blur-sm px-2.5 py-1 rounded-lg"
-                      >
-                        <span class="material-symbols-outlined text-[16px]"
-                          >schedule</span
-                        >
-                        <span>10:48</span>
-                      </div>
-                    </div>
+                    {% endif %}
+                  </div>
+                  <div class="flex items-center gap-1.5 px-4 py-2.5 bg-primary-container border-t border-border">
+                    <span class="material-symbols-outlined text-[18px]">image</span>
+                    <span class="text-on-primary font-body-sm text-body-sm font-medium">کاور دوره</span>
                   </div>
                 </div>
                 {% endif %}
@@ -1740,53 +1697,8 @@
             });
           });
         </script>
-        <!-- لود تنبل ویدیوهای جلسات: بدون کلیک کاربر هیچ فایل ویدیویی درخواست نمی‌شود -->
-        <script>
-          (function () {
-            function bindLazyVideo(shell) {
-              var video = shell.querySelector("video");
-              var button = shell.querySelector("[data-lazy-play]");
-              var source = video ? video.querySelector("source[data-src]") : null;
-              if (!video || !source) return;
-
-              function start() {
-                if (!source.getAttribute("src")) {
-                  source.setAttribute("src", source.getAttribute("data-src"));
-                  video.load();
-                }
-                // فقط یک ویدیو هم‌زمان پخش شود تا پهنای باند بین چند فایل تقسیم نشود.
-                document
-                  .querySelectorAll(".course-video-shell video, video[data-course-video]")
-                  .forEach(function (other) {
-                    if (other !== video && !other.paused) other.pause();
-                  });
-                if (button) button.remove();
-                var attempt = video.play();
-                if (attempt && attempt.catch) attempt.catch(function () {});
-              }
-
-              if (button) {
-                button.addEventListener("click", function (event) {
-                  event.preventDefault();
-                  start();
-                });
-              }
-            }
-
-            function init() {
-              var shells = document.querySelectorAll("[data-lazy-video]");
-              for (var i = 0; i < shells.length; i++) bindLazyVideo(shells[i]);
-            }
-
-            if (document.readyState === "loading") {
-              document.addEventListener("DOMContentLoaded", init);
-            } else {
-              init();
-            }
-          })();
-        </script>
       </div>
     </main>
 {% endblock %}
 {% block footer %} {% include 'includes/footer.html' %} {% endblock %}
-{% block scripts %}<script src="{% static 'js/comments.js' %}"></script><script src="{% static 'js/video-watermark.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/comments.js' %}"></script><script src="{% static 'js/video-watermark.js' %}"></script><script src="{% static 'js/lazy-video.js' %}"></script>{% endblock %}

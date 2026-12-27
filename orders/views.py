@@ -1,4 +1,7 @@
 """Views: cart and payment workflows."""
+import json
+import logging
+import uuid
 from decimal import Decimal
 
 import requests
@@ -10,11 +13,16 @@ from django.db import transaction as db_transaction
 from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
+from django.views.decorators.csrf import csrf_exempt
 
 from courses.models import Course, Enrollment
 from .models import Cart, CartItem, Coupon, CouponRedemption, Order, OrderItem, Transaction
+
+
+logger = logging.getLogger('orders.payment')
 
 
 def get_cart(request):
@@ -220,8 +228,12 @@ class PaymentRequestView(LoginRequiredMixin, View):
             )
             return redirect('orders:payment_success')
 
-        merchant_id = getattr(settings, 'ZARINPAL_MERCHANT_ID', '')
-        if not merchant_id or merchant_id.startswith('YOUR_'):
+        api_token = getattr(settings, 'PAYPING_API_TOKEN', '')
+        if not api_token or api_token.startswith('YOUR_'):
+            logger.error(
+                'PayPing token is missing or placeholder: token_set=%s token_len=%s',
+                bool(api_token), len(api_token),
+            )
             messages.error(request, 'درگاه پرداخت هنوز پیکربندی نشده است.')
             return redirect('orders:checkout')
 
@@ -236,91 +248,323 @@ class PaymentRequestView(LoginRequiredMixin, View):
             OrderItem(order=order, course=item.course, price=item.course.final_price)
             for item in items
         ])
-        callback_url = request.build_absolute_uri(reverse('orders:payment_verify'))
-        sandbox = getattr(settings, 'ZARINPAL_SANDBOX', True)
-        api_base = 'https://sandbox.zarinpal.com/pg/v4' if sandbox else 'https://payment.zarinpal.com/pg/v4'
+        callback_url = payment_callback_url(request)
+        client_ref_id = f'order-{order.pk}-{uuid.uuid4().hex[:12]}'
+        api_base = payping_api_base()
+        logger.info(
+            'PayPing create start: order=%s amount=%s api_base=%s returnUrl=%s clientRefId=%s',
+            order.pk, int(payable), api_base, callback_url, client_ref_id,
+        )
+        response = None
         try:
             response = requests.post(
-                f'{api_base}/payment/request.json',
+                f'{api_base}/v3/pay',
                 json={
-                    'merchant_id': merchant_id,
-                    'amount': int(payable * 10),
-                    'callback_url': callback_url,
+                    'amount': int(payable),
+                    'returnUrl': callback_url,
+                    'payerIdentity': request.user.phone_number or '',
+                    'payerName': getattr(request.user, 'full_name', '') or request.user.phone_number,
                     'description': f'پرداخت سفارش #{order.pk}',
-                    'metadata': {'mobile': request.user.phone_number},
+                    'clientRefId': client_ref_id,
                 },
-                timeout=10,
+                headers=payping_headers(api_token),
+                timeout=15,
             )
-            payload = response.json()
-            payment_data = payload.get('data', {}) if isinstance(payload, dict) else {}
-            if not isinstance(payment_data, dict):
-                payment_data = {}
-            authority = payment_data.get('authority')
-            if response.ok and payment_data.get('code') == 100 and authority:
-                Transaction.objects.create(
-                    order=order,
-                    authority=authority,
-                    amount=int(payable * 10),
-                )
-                gateway = 'https://sandbox.zarinpal.com/pg/StartPay' if sandbox else 'https://www.zarinpal.com/pg/StartPay'
-                return redirect(f'{gateway}/{authority}')
-        except (requests.RequestException, ValueError):
-            pass
+            payload = response.json() if response.content else {}
+        except (requests.RequestException, ValueError) as exc:
+            logger.exception('PayPing create request failed: order=%s error=%s', order.pk, exc)
+            payload = {}
+        logger.info(
+            'PayPing create response: order=%s status=%s body=%s',
+            order.pk,
+            getattr(response, 'status_code', None),
+            (response.text[:1500] if response is not None else 'no response'),
+        )
+        if not isinstance(payload, dict):
+            payload = {}
+        payment_code = payload.get('paymentCode')
+        payment_url = payload.get('url')
+        if response is not None and response.ok and payment_code and payment_url:
+            Transaction.objects.create(
+                order=order,
+                authority=client_ref_id,
+                payment_code=payment_code,
+                amount=int(payable),
+            )
+            logger.info(
+                'PayPing payment created: order=%s paymentCode=%s redirect=%s',
+                order.pk, payment_code, payment_url,
+            )
+            return redirect(payment_url)
 
         order.status = 'failed'
         order.save(update_fields=['status', 'updated_at'])
-        messages.error(request, 'ارتباط با درگاه پرداخت برقرار نشد. دوباره تلاش کنید.')
+        error_message = payment_request_error_message(
+            payload, getattr(response, 'status_code', None),
+        )
+        logger.error(
+            'PayPing payment request rejected: order=%s status=%s message=%s',
+            order.pk, getattr(response, 'status_code', None), error_message,
+        )
+        messages.error(request, error_message)
         return redirect('orders:checkout')
 
 
+def payping_error_message(payload):
+    """پیام خطای خام پاسخ پی‌پینگ را برمی‌گرداند."""
+    if not isinstance(payload, dict):
+        return ''
+    for key in ('detail', 'title', 'message'):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    meta_data = payload.get('metaData')
+    if isinstance(meta_data, dict):
+        errors = meta_data.get('errors')
+        if isinstance(errors, list):
+            for item in errors:
+                if isinstance(item, dict) and item.get('message'):
+                    return str(item.get('message'))
+    return ''
+
+
+def payment_callback_url(request):
+    """آدرس بازگشت به درگاه؛ پی‌پینگ فقط نشانی https را می‌پذیرد."""
+    callback_url = request.build_absolute_uri(reverse('orders:payment_verify'))
+    if not callback_url.startswith('https://') and not settings.DEBUG:
+        callback_url = 'https://' + callback_url.split('://', 1)[-1]
+    return callback_url
+
+
+def payment_request_error_message(payload, status_code=None):
+    """پیام مناسب برای کاربر وقتی ساخت پرداخت ناموفق است."""
+    raw_error = payping_error_message(payload)
+    payping_code = None
+    if isinstance(payload, dict) and isinstance(payload.get('metaData'), dict):
+        payping_code = payload['metaData'].get('code')
+
+    if status_code == 401:
+        message = (
+            'توکن پی‌پینگ تأیید نشده یا منقضی شده است. وضعیت توکن را در پنل پی‌پینگ بررسی کنید.'
+        )
+    elif status_code == 403:
+        message = (
+            'پی‌پینگ دسترسی این درخواست را رد کرد. دسترسی ساخت پرداخت (pay:write) و '
+            'فهرست آی‌پی‌های مجاز توکن را در پنل پی‌پینگ بررسی کنید.'
+        )
+    elif payping_code == 105:
+        message = (
+            'آدرس بازگشت پذیرفته نشد. باید با https باشد و با دامنه ثبت‌شده در پنل پی‌پینگ '
+            'یکی باشد.'
+        )
+    elif payping_code == 102:
+        message = 'درگاه پرداخت فعالی برای این حساب در پی‌پینگ پیدا نشد.'
+    elif payping_code == 103:
+        message = 'توکن احراز هویت پی‌پینگ تأیید نشد.'
+    elif payping_code == 104:
+        message = 'مبلغ برای توکن آزمایشی پی‌پینگ مجاز نیست.'
+    elif 'ip' in raw_error.lower():
+        message = (
+            'درگاه پرداخت درخواست این سرور را نپذیرفت. آی‌پی سرور باید در پنل پی‌پینگ '
+            'در فهرست آی‌پی‌های مجاز باشد.'
+        )
+    else:
+        message = 'ارتباط با درگاه پرداخت برقرار نشد. دوباره تلاش کنید.'
+    if raw_error and settings.DEBUG:
+        message = f'{message} (پاسخ پی‌پینگ: {raw_error})'
+    return message
+
+
+def payping_api_base():
+    return getattr(settings, 'PAYPING_API_BASE', 'https://api.payping.ir').rstrip('/')
+
+
+def payping_headers(api_token):
+    return {
+        'Authorization': f'Bearer {api_token}',
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+    }
+
+
+def mark_transaction_failed(transaction_record):
+    transaction_record.status = 'failed'
+    transaction_record.save(update_fields=['status', 'updated_at'])
+    transaction_record.order.status = 'failed'
+    transaction_record.order.save(update_fields=['status', 'updated_at'])
+
+
+@method_decorator(csrf_exempt, name='dispatch')
 class PaymentVerifyView(View):
+    """بازگشت کاربر از درگاه پی‌پینگ؛ نتیجه به‌صورت POST به این آدرس فرستاده می‌شود."""
+
     def get(self, request):
-        authority = request.GET.get('Authority', '')
-        transaction_record = Transaction.objects.select_related('order').filter(
-            authority=authority,
-        ).first()
-        if not transaction_record:
+        return self.handle_callback(request, request.GET)
+
+    def post(self, request):
+        return self.handle_callback(request, request.POST)
+
+    def handle_callback(self, request, params):
+        logger.info(
+            'PayPing callback received: method=%s params=%s',
+            request.method, dict(params.items()),
+        )
+        data = {}
+        raw_data = params.get('data') or ''
+        if raw_data:
+            try:
+                parsed = json.loads(raw_data)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                data = parsed
+
+        def field(*names):
+            """مقدار اولین فیلد موجود را از فرم یا رشته JSON برمی‌گرداند."""
+            for name in names:
+                value = params.get(name)
+                if value in (None, '') and name in data:
+                    value = data.get(name)
+                if value not in (None, ''):
+                    return str(value)
+            return ''
+
+        status_value = field('status')
+        payment_code = field('paymentCode', 'paymentcode', 'code')
+        client_ref_id = field('clientRefId', 'clientrefid')
+
+        transaction_record = None
+        if payment_code:
+            transaction_record = Transaction.objects.select_related('order').filter(
+                payment_code=payment_code,
+            ).first()
+        if transaction_record is None and client_ref_id:
+            transaction_record = Transaction.objects.select_related('order').filter(
+                authority=client_ref_id,
+            ).first()
+        if transaction_record is None:
+            logger.warning(
+                'PayPing callback has no matching transaction: paymentCode=%s clientRefId=%s',
+                payment_code, client_ref_id,
+            )
             return redirect('orders:payment_failed')
         if transaction_record.status == 'success':
             return redirect('orders:payment_success')
-        if request.GET.get('Status') != 'OK':
-            transaction_record.status = 'failed'
-            transaction_record.save(update_fields=['status', 'updated_at'])
-            transaction_record.order.status = 'failed'
-            transaction_record.order.save(update_fields=['status', 'updated_at'])
-            return redirect('orders:payment_failed')
-
-        sandbox = getattr(settings, 'ZARINPAL_SANDBOX', True)
-        api_base = 'https://sandbox.zarinpal.com/pg/v4' if sandbox else 'https://payment.zarinpal.com/pg/v4'
-        try:
-            response = requests.post(
-                f'{api_base}/payment/verify.json',
-                json={
-                    'merchant_id': settings.ZARINPAL_MERCHANT_ID,
-                    'amount': int(transaction_record.amount),
-                    'authority': authority,
-                },
-                timeout=10,
+        if status_value not in ('', '1', 'OK', 'ok'):
+            logger.warning(
+                'PayPing callback status is not successful: order=%s status=%s errorCode=%s',
+                transaction_record.order_id, status_value, params.get('errorCode'),
             )
-            payload = response.json()
-            payment_data = payload.get('data', {}) if isinstance(payload, dict) else {}
-            if not isinstance(payment_data, dict):
-                payment_data = {}
-        except (requests.RequestException, ValueError):
+            mark_transaction_failed(transaction_record)
             return redirect('orders:payment_failed')
 
-        if not response.ok or payment_data.get('code') not in (100, 101):
-            transaction_record.status = 'failed'
-            transaction_record.save(update_fields=['status', 'updated_at'])
-            transaction_record.order.status = 'failed'
-            transaction_record.order.save(update_fields=['status', 'updated_at'])
+        payment_code = payment_code or transaction_record.payment_code
+        if not payment_code:
+            mark_transaction_failed(transaction_record)
+            return redirect('orders:payment_failed')
+        payment_ref_id = field('paymentRefId', 'paymentrefid', 'refId', 'refid')
+        if not payment_ref_id:
+            payment_ref_id = transaction_record.payment_ref_id
+        if payment_ref_id:
+            transaction_record.payment_ref_id = payment_ref_id
+            transaction_record.save(update_fields=['payment_ref_id', 'updated_at'])
+
+        api_token = getattr(settings, 'PAYPING_API_TOKEN', '')
+        if not api_token:
+            logger.error(
+                'PayPing verify skipped: token is missing. order=%s',
+                transaction_record.order_id,
+            )
+            messages.error(request, 'تأیید پرداخت انجام نشد. لطفاً با پشتیبانی تماس بگیرید.')
             return redirect('orders:payment_failed')
 
+        payload = {}
+        response = None
+        for _attempt in range(3):
+            try:
+                response = requests.post(
+                    f'{payping_api_base()}/v3/pay/verify',
+                    json={
+                        'paymentRefId': int(payment_ref_id or 0),
+                        'paymentCode': payment_code,
+                        'amount': int(transaction_record.amount),
+                    },
+                    headers=payping_headers(api_token),
+                    timeout=15,
+                )
+                payload = response.json() if response.content else {}
+            except (requests.RequestException, ValueError) as exc:
+                logger.exception(
+                    'PayPing verify request failed: order=%s error=%s',
+                    transaction_record.order_id, exc,
+                )
+                response = None
+                break
+            logger.info(
+                'PayPing verify response: order=%s attempt=%s status=%s body=%s',
+                transaction_record.order_id, _attempt + 1,
+                response.status_code, response.text[:1500],
+            )
+            if response.status_code not in (202, 502):
+                break
+
+        if response is None:
+            logger.error('PayPing verify: no response. order=%s', transaction_record.order_id)
+            messages.error(request, 'ارتباط با درگاه قطع شد. اگر مبلغ کسر شده، با پشتیبانی تماس بگیرید.')
+            return redirect('orders:payment_failed')
+        if not isinstance(payload, dict):
+            payload = {}
+        if response.status_code in (202, 502):
+            messages.info(request, 'تأیید پرداخت در حال پردازش است. چند دقیقه دیگر دوباره بررسی کنید.')
+            return redirect('orders:payment_failed')
+
+        already_verified = False
+        if response.status_code == 409:
+            meta_data = payload.get('metaData') or {}
+            already_verified = isinstance(meta_data, dict) and meta_data.get('code') == 110
+
+        if not response.ok and not already_verified:
+            logger.error(
+                'PayPing verify rejected: order=%s status=%s body=%s',
+                transaction_record.order_id, response.status_code, response.text[:1500],
+            )
+            mark_transaction_failed(transaction_record)
+            return redirect('orders:payment_failed')
+
+        if not already_verified:
+            try:
+                verified_amount = int(payload.get('amount'))
+            except (TypeError, ValueError):
+                verified_amount = None
+            verified_client_ref = payload.get('clientRefId')
+            amount_mismatch = (
+                verified_amount is not None
+                and verified_amount != int(transaction_record.amount)
+            )
+            client_ref_mismatch = (
+                verified_client_ref
+                and str(verified_client_ref) != transaction_record.authority
+            )
+            if amount_mismatch or client_ref_mismatch:
+                logger.error(
+                    'PayPing verify mismatch: order=%s expected_amount=%s '
+                    'verified_amount=%s expected_client_ref=%s verified_client_ref=%s',
+                    transaction_record.order_id, transaction_record.amount,
+                    verified_amount, transaction_record.authority, verified_client_ref,
+                )
+                mark_transaction_failed(transaction_record)
+                return redirect('orders:payment_failed')
+
+        ref_id = payload.get('paymentRefId') or payment_ref_id or payment_code
         with db_transaction.atomic():
             transaction_record.status = 'success'
-            transaction_record.ref_id = str(payment_data.get('ref_id', ''))
-            transaction_record.save(update_fields=['status', 'ref_id', 'updated_at'])
+            transaction_record.ref_id = str(ref_id or '')
+            transaction_record.save(update_fields=['status', 'ref_id', 'payment_ref_id', 'updated_at'])
             complete_paid_order(transaction_record.order)
+        logger.info(
+            'PayPing payment verified: order=%s paymentCode=%s refId=%s',
+            transaction_record.order_id, payment_code, ref_id,
+        )
         return redirect('orders:payment_success')
 
 
@@ -332,3 +576,5 @@ class PaymentSuccessView(View):
 class PaymentFailedView(View):
     def get(self, request):
         return render(request, 'payment_failed.html')
+
+

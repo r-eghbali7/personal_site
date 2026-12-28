@@ -11,6 +11,7 @@ from django.contrib import admin
 from django.db.models import Count
 from django.utils.text import slugify
 
+from accounts.permissions import current_object_id, staff_with_permissions
 from .models import (
     Category, Course, CourseFAQ, Chapter, Lesson, CourseComment, Enrollment,
     Quiz, Question, Choice, QuizAttempt, FinalProject, ProjectSubmission
@@ -178,6 +179,17 @@ class CourseAdmin(admin.ModelAdmin):
             'fields': ('created_at', 'updated_at'),
         }),
     )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == 'instructor':
+            object_id = current_object_id(request)
+            include_pk = None
+            if object_id:
+                include_pk = Course.objects.filter(pk=object_id).values_list('instructor_id', flat=True).first()
+            kwargs['queryset'] = staff_with_permissions(
+                'courses', ['add_course', 'change_course'], include_pk=include_pk,
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_queryset(self, request):
         return (

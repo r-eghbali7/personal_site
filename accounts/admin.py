@@ -4,7 +4,9 @@ Admin: accounts
 
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
+
 from .models import CustomUser, OTPCode, NewsletterSubscriber
+from .permissions import staff_with_permissions
 
 
 @admin.register(CustomUser)
@@ -27,6 +29,17 @@ class CustomUserAdmin(UserAdmin):
         }),
     )
     readonly_fields = ('date_joined', 'last_login')
+
+    def get_search_results(self, request, queryset, search_term):
+        queryset, may_have_duplicates = super().get_search_results(request, queryset, search_term)
+        field_name = request.GET.get('field_name')
+        if field_name == 'instructor':
+            allowed = staff_with_permissions('courses', ['add_course', 'change_course'])
+            queryset = queryset.filter(pk__in=allowed.values('pk'))
+        elif field_name == 'author':
+            allowed = staff_with_permissions('blog', ['add_blogpost', 'change_blogpost'])
+            queryset = queryset.filter(pk__in=allowed.values('pk'))
+        return queryset, may_have_duplicates
 
 
 @admin.register(OTPCode)

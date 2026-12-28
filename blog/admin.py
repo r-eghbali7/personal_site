@@ -3,6 +3,8 @@ Admin: blog
 """
 
 from django.contrib import admin
+
+from accounts.permissions import current_object_id, staff_with_permissions
 from .models import BlogCouponClaim, BlogPost, Comment, PodcastComment, PodcastLike
 
 
@@ -22,6 +24,17 @@ class BlogPostAdmin(admin.ModelAdmin):
     list_editable = ('is_published',)
     inlines = [CommentInline]
     readonly_fields = ('views_count', 'created_at', 'updated_at')
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == 'author':
+            object_id = current_object_id(request)
+            include_pk = None
+            if object_id:
+                include_pk = BlogPost.objects.filter(pk=object_id).values_list('author_id', flat=True).first()
+            kwargs['queryset'] = staff_with_permissions(
+                'blog', ['add_blogpost', 'change_blogpost'], include_pk=include_pk,
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
     fieldsets = (
         (None, {'fields': ('title', 'slug', 'summary', 'content', 'thumbnail', 'author', 'category', 'tags')}),
         ('پیشنهادهای مرتبط', {'fields': (

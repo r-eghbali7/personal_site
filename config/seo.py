@@ -13,11 +13,15 @@ def canonical_origin(request):
     X-Forwarded-Proto را نگذارد یا نسخهٔ http بالا بیاید، نسخهٔ http به‌عنوان
     نسخهٔ اصلی به گوگل معرفی نمی‌شود. روی هاست محلی، scheme خود درخواست حفظ می‌شود.
     """
-    host = request.get_host()
-    hostname = urlsplit(f'//{host}').hostname or host
+    parsed = urlsplit(f'//{request.get_host()}')
+    hostname = (parsed.hostname or request.get_host()).lower()
     if hostname in LOCAL_HOSTNAMES:
-        return f'{request.scheme}://{host}'
-    return f'https://{host}'
+        return f'{request.scheme}://{request.get_host()}'
+    # دامنهٔ اصلی بدون www و همیشه https
+    if hostname.startswith('www.'):
+        hostname = hostname[4:]
+    port = f':{parsed.port}' if parsed.port and parsed.port not in (80, 443) else ''
+    return f'https://{hostname}{port}'
 
 
 def site_origin(request):
@@ -34,6 +38,7 @@ def robots_txt(request):
             'Disallow: /admin/',
             'Disallow: /ckeditor5/',
             'Disallow: /orders/',
+            'Disallow: /*/coupon/',
             'Disallow: /site-search/',
             'Disallow: /tickets/',
             'Disallow: /quiz/',

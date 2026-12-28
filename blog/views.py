@@ -20,7 +20,22 @@ from accounts.models import CustomUser, OTPCode
 from accounts.services import send_otp_code
 from .content import article_content_and_toc
 from config.seo import canonical_origin
-from .models import BlogCouponClaim, BlogPost, Comment, PodcastComment, PodcastLike
+from .models import (
+    BlogCouponClaim, BlogPost, Comment, PodcastComment, PodcastLike, normalize_category,
+)
+
+
+def add_noindex_header(response):
+    response['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
+
+
+class NoIndexMixin:
+    """هدر X-Robots-Tag را روی همهٔ پاسخ‌ها (موفق، خطا، ریدایرکت) می‌گذارد."""
+
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        return add_noindex_header(response)
 
 def is_ajax(request):
     return request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept','')
@@ -43,13 +58,20 @@ class BlogListView(View):
             .distinct()
             .order_by('category')
         )
-        categories = list(categories_query)
-        selected_category = request.GET.get('category', '').strip()
+        categories = sorted({
+            normalize_category(value) for value in categories_query
+            if normalize_category(value)
+        })
+        raw_category = request.GET.get('category', '')
+        selected_category = normalize_category(raw_category)
         search_query = request.GET.get('q', '').strip()
 
-        # پارامتر خالی (?category= یا ?q=) یا دسته‌بندی حذف‌شده، نسخه‌ای تکراری از
-        # صفحهٔ لیست می‌سازد؛ به آدرس تمیز ریدایرکت می‌شود تا ایندکس/گزارش نشود.
-        invalid_category = 'category' in request.GET and selected_category not in categories
+        # پارامتر خالی (?category= یا ?q=)، مقدار دارای Enter/فاصلهٔ اضافه یا
+        # دسته‌بندی حذف‌شده، نسخه‌ای تکراری یا خراب می‌سازد؛ به آدرس تمیز
+        # ریدایرکت ۳۰۱ می‌شود تا ایندکس/گزارش نشود.
+        invalid_category = 'category' in request.GET and (
+            raw_category != selected_category or selected_category not in categories
+        )
         invalid_search = 'q' in request.GET and not search_query
         if invalid_category or invalid_search:
             params = {}
@@ -156,7 +178,7 @@ class BlogDetailView(View):
         return render(request, 'detail_blog.html', context)
 
 
-class BlogCouponRequestView(View):
+class BlogCouponRequestView(NoIndexMixin, View):
     def get(self, request, slug):
         # این آدرس فقط برای درخواست POST طراحی شده است؛ درخواست GET
         # (مثلاً از طرف خزنده‌ها) به‌جای خطای ۴xx به خود مقاله هدایت می‌شود.
@@ -203,7 +225,7 @@ class BlogCouponRequestView(View):
         return redirect('blog:detail', slug=slug)
 
 
-class BlogCouponVerifyView(View):
+class BlogCouponVerifyView(NoIndexMixin, View):
     def get(self, request, slug):
         # مانند BlogCouponRequestView؛ GET به صفحه مقاله هدایت می‌شود تا
         # پاسخ ۴۰۵/۴xx تولید نشود.

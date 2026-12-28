@@ -11,6 +11,14 @@ from django_ckeditor_5.fields import CKEditor5Field
 
 
 
+def normalize_category(value):
+    """پاک‌سازی نام دسته‌بندی: حذف Enter و فاصله‌های اضافه."""
+    if not value:
+        return ''
+    cleaned = str(value).replace('\r', ' ').replace('\n', ' ')
+    return ' '.join(cleaned.split())
+
+
 class BlogPost(models.Model):
     """مقاله وبلاگ."""
 
@@ -106,6 +114,10 @@ class BlogPost(models.Model):
 
     def __str__(self):
         return self.title
+
+    def save(self, *args, **kwargs):
+        self.category = normalize_category(self.category)
+        super().save(*args, **kwargs)
 
     def get_tags_list(self):
         return [t.strip() for t in self.tags.split(',') if t.strip()]

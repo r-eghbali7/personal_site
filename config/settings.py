@@ -54,7 +54,9 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 X_FRAME_OPTIONS = 'DENY'
 
 # Enable only when a trusted reverse proxy overwrites X-Forwarded-Proto.
-if os.environ.get('DJANGO_SECURE_PROXY_SSL_HEADER', 'False').lower() in ('1', 'true', 'yes'):
+# In production this is on by default so canonical/redirect URLs stay https.
+# In local development (DEBUG=True) it stays off unless set explicitly.
+if os.environ.get('DJANGO_SECURE_PROXY_SSL_HEADER', str(not DEBUG)).lower() in ('1', 'true', 'yes'):
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 # Authentication and OTP abuse limits. Rates use django-ratelimit syntax.
@@ -104,6 +106,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'config.middleware.PrivatePathsNoIndexMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'

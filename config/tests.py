@@ -117,15 +117,15 @@ class SeoEndpointTests(TestCase):
             for element in root.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')
         }
 
-        self.assertIn('http://testserver/', locations)
-        self.assertIn('http://testserver/courses/', locations)
+        self.assertIn('https://testserver/', locations)
+        self.assertIn('https://testserver/courses/', locations)
         self.assertIn(
-            f'http://testserver/courses/{self.course.slug}/',
+            f'https://testserver/courses/{self.course.slug}/',
             locations,
         )
-        self.assertIn(f'http://testserver/blog/{self.post.slug}/', locations)
-        self.assertNotIn('http://testserver/courses/draft-seo-course/', locations)
-        self.assertNotIn('http://testserver/blog/draft-seo-article/', locations)
+        self.assertIn(f'https://testserver/blog/{self.post.slug}/', locations)
+        self.assertNotIn('https://testserver/courses/draft-seo-course/', locations)
+        self.assertNotIn('https://testserver/blog/draft-seo-article/', locations)
 
     def test_detail_pages_render_canonical_and_content_specific_metadata(self):
         course_response = self.client.get(

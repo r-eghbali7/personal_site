@@ -6,6 +6,7 @@ from courses.models import Course
 
 
 class StaticViewSitemap(Sitemap):
+    protocol = 'https'
     changefreq = 'weekly'
     priority = 0.8
 
@@ -23,6 +24,7 @@ class StaticViewSitemap(Sitemap):
 
 
 class CourseSitemap(Sitemap):
+    protocol = 'https'
     changefreq = 'weekly'
     priority = 0.8
 
@@ -37,6 +39,7 @@ class CourseSitemap(Sitemap):
 
 
 class BlogPostSitemap(Sitemap):
+    protocol = 'https'
     changefreq = 'monthly'
     priority = 0.7
 
